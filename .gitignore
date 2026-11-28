@@ -1,0 +1,6 @@
+# Runtime logs
+*.log
+g20s_log.txt
+
+# Backups
+*.bak

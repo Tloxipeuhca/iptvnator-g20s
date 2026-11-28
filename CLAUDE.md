@@ -1,0 +1,84 @@
+# CLAUDE.md — project memory
+
+## Why this project exists
+
+**Goal: bring couch-friendly remote-control navigation to [IPTVnator](https://github.com/4gray/iptvnator) on Windows**, the way apps like TiviMate work on Android TV: arrows to move, OK to select, Back to leave — no mouse.
+
+IPTVnator (Angular + Electron, IPTV player) is built for mouse and keyboard. Out of the box, a HID remote (here a **G20S Pro** Bluetooth air-mouse remote, seen by Windows as a keyboard) can only do play/pause, volume and fullscreen:
+
+- there is no keyboard shortcut to change channel while playing (arrows = volume / seek);
+- the sidebars (categories, channels) have **no keyboard selection**: arrows only scroll them, Tab walks through every header button first;
+- digits on a French AZERTY keyboard produce `& é " ' ( - è _ ç à`.
+
+## The plan
+
+| Step | What | Status |
+| --- | --- | --- |
+| **1. Quick workaround** | One AutoHotkey v2 script that adds the missing navigation from outside the app | **Done, in daily use** (this repo) |
+| 2. Native solution | Contribute keyboard / remote navigation to IPTVnator itself | Evaluated, not started |
+
+### Step 1 — the workaround (this repository)
+
+`iptvnator_g20s.ahk` combines three techniques:
+
+1. **IPTVnator's built-in remote-control HTTP API** (*Settings → Remote control*, port 8765), meant for its phone remote:
+   - `POST /api/remote-control/channel/down` = next channel, `/channel/up` = previous;
+   - `POST /api/remote-control/channel/select-number` with `{"number": N}`;
+   - `GET /api/remote-control/status` for the connection test.
+   Requests go to `http://localhost:8765` with `Content-Type: application/json` (the server checks Host/Origin and content type).
+2. **Key remapping** with AutoHotkey, active only when IPTVnator is the foreground window: number row bound by **scan code** (`SC002`–`SC00B`, layout-independent), digits buffered then sent as a channel number, double OK = fullscreen (`f`), remote's `Browser_Back` / `Browser_Home` / `AppsKey` / `Media_*` / `PgUp` / `PgDn` mapped to actions.
+3. **A simulated cursor ("navigation mode")**: the script moves the **mouse pointer** row by row over IPTVnator's UI (the hover highlight shows the selection) and clicks on OK. Columns: icon rail ⇄ categories ⇄ channels / poster grid ⇄ series page (Play button row, season chips, 5-column episode grid), plus the live programme strip. Entered with a **long press ◀** (or ▼); each column remembers its position; OK selects and stays in the column, ◀/▶ change column; auto-exit after 60 s; disabled in fullscreen.
+
+What the remote sends (verified with the diagnostic tool): CH+/CH- = `PgUp`/`PgDn`, ⏭/⏮ = `Media_Next`/`Media_Prev`, Home = `Browser_Home`, Back = `Browser_Back`, Menu = `AppsKey`, OK = `Enter`, arrows = arrow keys, digits = number row.
+
+### Step 2 — native solution (future)
+
+Findings from reading IPTVnator's source (Nx monorepo, Angular 22, Electron 43, pnpm):
+
+- `master` already has a **keyboard-driven multi-channel EPG guide** (`G` key, arrows, Enter, PR #2214, not yet released for Xtream at the time). Its controller `libs/ui/epg/src/lib/epg-guide/epg-guide-keyboard.controller.ts` is the best model to reuse.
+- There is a separate **TV edition** (webOS, Tizen, Fire TV, Android TV) with full remote navigation, but it does not run on Windows desktop.
+- Missing everywhere: arrow-key selection in the **left sidebars** (categories, channel lists). They are virtualised (`cdk-virtual-scroll-viewport`), so selection must be index-based, and arrows conflict with existing shortcuts (volume, `G`, digits) → needs a focus-zone model, × 3 portal layouts (Xtream, Stalker, M3U).
+- Estimate: prototype for Xtream 2–4 days; complete, tested contribution 1.5–3 weeks. **Open an issue first** to align with the maintainer. The repo's `AGENTS.md` requires unit tests, Electron E2E, a `.changes/` note and `pr:check`.
+- When the guide ships, map a remote button (e.g. Home) to `G` in the script.
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `iptvnator_g20s.ahk` | The script (French UI strings and comments) |
+| `g20s_diagnostic.ahk` | Logs every key received + active window to `g20s_log.txt` — use it to map a new remote |
+| `docs/*.md` | English user docs: navigation, how it works, configuration, troubleshooting |
+| `g20s_script.log` | Runtime log (git-ignored): startup line with resolution/scaling, API calls, navigation keys, detected section/page with pixel colours |
+
+## How the navigation layer works (read before changing it)
+
+- **Reference frame**: positions in the `NAV` map are in units of a 1456-wide frame, measured on 3840×2160 at 150 % scaling with IPTVnator maximised (1 unit ≈ 1.76 CSS px). `ToScreen()` converts with `REF_PX_PER_UNIT / REF_DPI_SCALE × A_ScreenDPI/96` plus the IPTVnator client origin. `FB()` / `FR()` convert values anchored to the bottom / right edge. Keep new measurements in this frame.
+- **Section detection** (`DetectSection`): which rail icon is highlighted (blue channel ≈ 85 vs 30) → `live`, `films`, `series`.
+- **Page detection** (`DetectPage`): 6 pixels at y = 40 across the content area → varied colours = detail page (artwork), plain `#232840` = poster grid, plain dark `#161A22` = series page with the player open (episode grid moves from y 398 to 595).
+- **Long press** uses `KeyWait` on the *physical* key state; short presses are re-sent unchanged.
+- `OkPressed()` delays a single Enter by `DOUBLE_OK_MS` to detect a double OK.
+- `NavOk()` runs `Critical()` so keys pressed during a click's `Sleep` don't interleave.
+
+## Lessons learned (pitfalls already hit)
+
+- **`;` preceded by a space starts a comment even inside a quoted string** in AHK v2 → a reload silently failed for an hour. Never write `" ; "` in strings.
+- **Comments inside a multi-line `Map(...)` continuation** are risky; keep them outside.
+- **AHK names are case-insensitive**: a function `PageKind()` collides with a global `pageKind` → load error. Check function/global name clashes.
+- **`Ctrl+Alt+R` (Reload) keeps the old instance running if the new file has an error.** Always confirm a new `=== Démarrage ...` line in the log; when in doubt, kill `AutoHotkey*` and relaunch to see the error dialog.
+- **Privilege levels**: a script started as administrator cannot be replaced by a normal one and Windows blocks keys between elevated / non-elevated apps. Run the script non-elevated, like IPTVnator.
+- **Arrow keys in IPTVnator are not navigation**: Up/Down = volume, Left/Right = seek, in lists they only scroll.
+- Clicking the video toggles pause; avoid it when giving focus.
+- The navigation layer moves the real mouse, which interrupts remote "computer use" sessions — test navigation with the physical remote.
+- Files: UTF-8 **with BOM**, **CRLF** line endings (accented strings).
+
+## Working on the script
+
+- Reload: `Ctrl+Alt+R`. Relaunch from scratch:
+  ```powershell
+  Get-Process AutoHotkey* -ErrorAction SilentlyContinue | Stop-Process -Force
+  & "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe" ".\iptvnator_g20s.ahk"
+  ```
+- Debug hotkeys: `Ctrl+Alt+T` API test, `Ctrl+Alt+K` key history, `Ctrl+Alt+S` suspend, `Ctrl+Alt+N` / `Ctrl+Alt+P` enter navigation on channels / programme strip.
+- Diagnose with `g20s_script.log`: every navigation key is logged as `[mode] Key`, every OK as `[mode] OK`, plus mode changes and exit reasons (`délai`, `droite`, `retour`, `plein écran`, …).
+- Known open items: season chip positions (`seasonX`, `seasonStep`) are estimates; series pages with a single-row "À propos" layout not measured; movie pages use a free pointer because their layout varies.
+- Tested with: Windows 11 (AZERTY), AutoHotkey 2.0.32, IPTVnator 0.25.0 (Xtream source, embedded MPV), G20S Pro remote.
