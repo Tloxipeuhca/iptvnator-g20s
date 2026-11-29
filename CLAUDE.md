@@ -26,8 +26,8 @@ IPTVnator (Angular + Electron, IPTV player) is built for mouse and keyboard. Out
    - `POST /api/remote-control/channel/select-number` with `{"number": N}`;
    - `GET /api/remote-control/status` for the connection test.
    Requests go to `http://localhost:8765` with `Content-Type: application/json` (the server checks Host/Origin and content type).
-2. **Key remapping** with AutoHotkey, active only when IPTVnator is the foreground window: number row bound by **scan code** (`SC002`–`SC00B`, layout-independent), digits buffered then sent as a channel number, double OK = fullscreen (`f`), remote's `Browser_Back` / `Browser_Home` / `AppsKey` / `Media_*` / `PgUp` / `PgDn` mapped to actions.
-3. **A simulated cursor ("navigation mode")**: the script moves the **mouse pointer** row by row over IPTVnator's UI (the hover highlight shows the selection) and clicks on OK. Columns: icon rail ⇄ categories ⇄ channels / poster grid ⇄ series page (Play button row, season chips, 5-column episode grid), plus the live programme strip. Entered with a **long press ◀** (or ▼); each column remembers its position; OK selects and stays in the column, ◀/▶ change column; auto-exit after 60 s; disabled in fullscreen.
+2. **Key remapping** with AutoHotkey, active only when IPTVnator is the foreground window: **trigger → command → behaviour**. `input-profiles.json` (profiles `g20s` and `keyboard`) maps keys and gestures to commands; behaviours only know commands. Digits and letters are bound by **scan code** (layout-independent), digits buffered then sent as a channel number.
+3. **A simulated cursor ("navigation mode")**: the script moves the **mouse pointer** row by row over IPTVnator's UI (the hover highlight shows the selection) and clicks on OK. Columns: icon rail ⇄ categories ⇄ channels / poster grid ⇄ series page (Play button row, season chips, 5-column episode grid), plus the live programme strip. Entered with a **long press ◀** / ▼, Ctrl+←/↓ or Back from the picture; Home goes to the icon rail; Back goes up one level (page → grid → categories → rail → picture → list); each column remembers its position; OK selects and stays in the column; **no auto-exit** (`NAV_TIMEOUT := 0`); disabled in fullscreen.
 
 What the remote sends (verified with the diagnostic tool): CH+/CH- = `PgUp`/`PgDn`, ⏭/⏮ = `Media_Next`/`Media_Prev`, Home = `Browser_Home`, Back = `Browser_Back`, Menu = `AppsKey`, OK = `Enter`, arrows = arrow keys, digits = number row.
 
@@ -45,7 +45,10 @@ Findings from reading IPTVnator's source (Nx monorepo, Angular 22, Electron 43, 
 
 | File | Role |
 | --- | --- |
-| `iptvnator_g20s.ahk` | The script (French UI strings and comments) |
+| `iptvnator_g20s.ahk` | The script: gestures, commands and behaviours |
+| `input-profiles.json` | Keys and gestures → commands, one profile per device. Keys change here, not in the script |
+| `lib/input_profiles.ahk`, `lib/json.ahk` | Profile loader (accepted key names in `INPUT_KEYS`) and minimal JSON reader |
+| `docs/proposal/action-map.md` | Working draft: agreed behaviour per column, basis of the future upstream proposal |
 | `g20s_diagnostic.ahk` | Logs every key received + active window to `g20s_log.txt` — use it to map a new remote |
 | `docs/*.md` | English user docs: navigation, how it works, configuration, troubleshooting |
 | `g20s_script.log` | Runtime log (git-ignored): startup line with resolution/scaling, API calls, navigation keys, detected section/page with pixel colours |
@@ -55,8 +58,10 @@ Findings from reading IPTVnator's source (Nx monorepo, Angular 22, Electron 43, 
 - **Reference frame**: positions in the `NAV` map are in units of a 1456-wide frame, measured on 3840×2160 at 150 % scaling with IPTVnator maximised (1 unit ≈ 1.76 CSS px). `ToScreen()` converts with `REF_PX_PER_UNIT / REF_DPI_SCALE × A_ScreenDPI/96` plus the IPTVnator client origin. `FB()` / `FR()` convert values anchored to the bottom / right edge. Keep new measurements in this frame.
 - **Section detection** (`DetectSection`): which rail icon is highlighted (blue channel ≈ 85 vs 30) → `live`, `films`, `series`.
 - **Page detection** (`DetectPage`): 6 pixels at y = 40 across the content area → varied colours = detail page (artwork), plain `#232840` = poster grid, plain dark `#161A22` = series page with the player open (episode grid moves from y 398 to 595).
+- **Inputs**: `RegisterInputs()` creates the hotkeys from the profiles; `HandleInput()` recognises the gesture; `RunCommand()` runs the behaviour. Never test a key name inside a behaviour.
 - **Long press** uses `KeyWait` on the *physical* key state; short presses are re-sent unchanged.
-- `OkPressed()` delays a single Enter by `DOUBLE_OK_MS` to detect a double OK.
+- `PressOrDouble()` delays a single OK on the picture by `doublePressMs` to detect a double OK.
+- `KeyF`, `Space` and `KeyK` are native IPTVnator shortcuts: deliberately not hooked (`INPUT_NATIVE`).
 - `NavOk()` runs `Critical()` so keys pressed during a click's `Sleep` don't interleave.
 
 ## Lessons learned (pitfalls already hit)
@@ -64,21 +69,19 @@ Findings from reading IPTVnator's source (Nx monorepo, Angular 22, Electron 43, 
 - **`;` preceded by a space starts a comment even inside a quoted string** in AHK v2 → a reload silently failed for an hour. Never write `" ; "` in strings.
 - **Comments inside a multi-line `Map(...)` continuation** are risky; keep them outside.
 - **AHK names are case-insensitive**: a function `PageKind()` collides with a global `pageKind` → load error. Check function/global name clashes.
-- **`Ctrl+Alt+R` (Reload) keeps the old instance running if the new file has an error.** Always confirm a new `=== Démarrage ...` line in the log; when in doubt, kill `AutoHotkey*` and relaunch to see the error dialog.
+- **`Ctrl+Alt+R` (Reload) keeps the old instance running if the new file has an error.** Always confirm a new `=== Script started ...` line in the log; when in doubt, kill `AutoHotkey*` and relaunch to see the error dialog.
 - **Privilege levels**: a script started as administrator cannot be replaced by a normal one and Windows blocks keys between elevated / non-elevated apps. Run the script non-elevated, like IPTVnator.
 - **Arrow keys in IPTVnator are not navigation**: Up/Down = volume, Left/Right = seek, in lists they only scroll.
 - Clicking the video toggles pause; avoid it when giving focus.
 - The navigation layer moves the real mouse, which interrupts remote "computer use" sessions — test navigation with the physical remote.
-- Files: UTF-8 **with BOM**, **CRLF** line endings (accented strings).
+- Scripts: UTF-8 **with BOM**, **CRLF** line endings (non-ASCII characters such as `◀ ▶`).
 
 ## Working on the script
 
-- Reload: `Ctrl+Alt+R`. Relaunch from scratch:
-  ```powershell
-  Get-Process AutoHotkey* -ErrorAction SilentlyContinue | Stop-Process -Force
-  & "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe" ".\iptvnator_g20s.ahk"
-  ```
+- Everything belonging to the workaround is in **English**: UI strings, log lines, comments, docs.
+- Manage with `g20s.ps1` (`status`, `restart`, `suspend`, `resume`, `check`, `deploy`, `logs`…). Prefer `.\g20s.ps1 restart` to `Ctrl+Alt+R`: it validates first, targets only this script and confirms the new startup line.
+- Suspend state is internal to AutoHotkey: `g20s.ps1` reads and sets it through the `iptvnator-g20s.control` window message handled by `OnControl()`. Everything else lives in PowerShell.
 - Debug hotkeys: `Ctrl+Alt+T` API test, `Ctrl+Alt+K` key history, `Ctrl+Alt+S` suspend, `Ctrl+Alt+N` / `Ctrl+Alt+P` enter navigation on channels / programme strip.
-- Diagnose with `g20s_script.log`: every navigation key is logged as `[mode] Key`, every OK as `[mode] OK`, plus mode changes and exit reasons (`délai`, `droite`, `retour`, `plein écran`, …).
-- Known open items: season chip positions (`seasonX`, `seasonStep`) are estimates; series pages with a single-row "À propos" layout not measured; movie pages use a free pointer because their layout varies.
+- Diagnose with `g20s_script.log`: every navigation key is logged as `[mode] Key`, every OK as `[mode] OK`, plus mode changes and exit reasons (`timeout`, `right`, `back`, `fullscreen`, …).
+- Known open items: season chip positions (`seasonX`, `seasonStep`) are estimates; series pages with a single-row "About" layout (« À propos » in the French UI) not measured; movie pages use a free pointer because their layout varies.
 - Tested with: Windows 11 (AZERTY), AutoHotkey 2.0.32, IPTVnator 0.25.0 (Xtream source, embedded MPV), G20S Pro remote.

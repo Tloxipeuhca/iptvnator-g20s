@@ -8,16 +8,18 @@ IPTVnator is designed for mouse and keyboard. This script turns it into a "10-fo
 
 ## Features
 
-| Remote button | Action |
-| --- | --- |
-| **CH+ / CH-** (and ⏭ / ⏮) | Next / previous channel, through IPTVnator's built-in remote-control API |
-| **0–9** | Type a channel number (e.g. `1` `2` → channel 12), works on AZERTY keyboards |
-| **OK OK** (double press) | Toggle fullscreen |
-| **Play/Pause** | Play / pause |
-| **Menu** | Toggle fullscreen |
-| **Long press ◀** | Enter navigation mode (channel list, poster grid or episodes, depending on the page) |
-| **Long press ▼** | Live TV: programme guide strip. Movies/Series: same as long press ◀ |
-| **Back** | Leave navigation mode / go back |
+| Remote button | Keyboard | Action |
+| --- | --- | --- |
+| **CH+ / CH-** (and ⏭ / ⏮) | Page Up / Page Down | Next / previous channel, through IPTVnator's built-in remote-control API |
+| **0–9** | Number row | Type a channel number (e.g. `1` `2` → channel 12), works on AZERTY keyboards |
+| **OK OK** (double press), **Menu** | Enter twice, Menu key, Shift+F10 | Toggle fullscreen |
+| **Play/Pause** | Space, K | Play / pause |
+| **Long press ◀** | Ctrl+← | Enter navigation mode (channel list, poster grid or episodes, depending on the page) |
+| **Long press ▼** | Ctrl+↓ | Live TV: programme guide strip. Movies/Series: same as above |
+| **Back** | Esc, Alt+← | Go up one level; from the picture, go to the list |
+| **Home** | Ctrl+Home | Go to the icon menu |
+
+Keys are not hard-coded: [input-profiles.json](input-profiles.json) maps keys and gestures to commands, so another remote only needs another profile (see [configuration](docs/configuration.md#key-profiles)).
 
 **Navigation mode** moves a cursor through IPTVnator's columns:
 
@@ -38,20 +40,35 @@ See [docs/navigation.md](docs/navigation.md) for the full key map.
 ## Quick start
 
 1. **Enable IPTVnator's remote control**: *Settings → Remote control* → on (default port `8765`).
-2. **Download** this repository (or just `iptvnator_g20s.ahk`) into a folder, e.g. `C:\Workspace\iptvnator-g20s`.
+2. **Download** this repository into a folder, e.g. `C:\Workspace\iptvnator-g20s` (the script needs `lib\` and `input-profiles.json` next to it).
 3. **Run the script** from a normal (non-administrator) PowerShell:
 
    ```powershell
    & "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe" "C:\Workspace\iptvnator-g20s\iptvnator_g20s.ahk"
    ```
 
-   A notification *"Script G20S actif"* confirms it is running.
+   A notification *"G20S script running"* confirms it is running.
 4. Press **Ctrl+Alt+T**: a window showing `HTTP 200` means the script can talk to IPTVnator.
 5. Grab the remote and zap.
 
 > Run the script **without** administrator rights, at the same privilege level as IPTVnator. Windows blocks keystrokes between elevated and non-elevated programs.
 
-To start it with Windows, put a shortcut to `iptvnator_g20s.ahk` in `shell:startup`.
+## Managing the script
+
+`g20s.ps1` drives the script from a normal PowerShell, in the repository folder:
+
+| Command | Action |
+| --- | --- |
+| `.\g20s.ps1 status` | Running or stopped, active or suspended, last start, autostart, IPTVnator and API |
+| `.\g20s.ps1 start` / `stop` | Start (after a check) / stop |
+| `.\g20s.ps1 restart` | Check, then restart; if the check fails, the running script is kept |
+| `.\g20s.ps1 suspend` / `resume` | Disable / enable the remote shortcuts, e.g. to type in the search box |
+| `.\g20s.ps1 check` | Validate the script and `input-profiles.json` |
+| `.\g20s.ps1 deploy` | Check, enable autostart (skip with `-NoAutostart`), restart, status |
+| `.\g20s.ps1 install` / `uninstall` | Enable / disable start at Windows logon |
+| `.\g20s.ps1 logs` | Last log lines (`-Lines 100`, `-Follow`) |
+
+It only touches this script: other AutoHotkey scripts are left running.
 
 ## Keyboard shortcuts (on the PC)
 
@@ -75,11 +92,13 @@ To start it with Windows, put a shortcut to `iptvnator_g20s.ahk` in `shell:start
 
 | File | Purpose |
 | --- | --- |
-| `iptvnator_g20s.ahk` | The script |
+| `iptvnator_g20s.ahk` | The script: behaviour of each command |
+| `input-profiles.json` | Keys and gestures mapped to commands, one profile per device |
+| `g20s.ps1` | Status, start, stop, restart, suspend, deploy, logs |
+| `lib/` | Profile loader, minimal JSON reader, profile check |
+| `docs/proposal/` | Working draft of the navigation proposal for IPTVnator |
 | `g20s_diagnostic.ahk` | Standalone tool that logs every key received, to map a new remote |
 | `g20s_script.log` | Created at runtime: what the script did (ignored by git) |
-
-The script's on-screen messages and code comments are in French; the documentation is in English.
 
 ## Limitations
 

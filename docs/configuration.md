@@ -1,6 +1,34 @@
 # Configuration and other screens
 
-All settings are at the top of `iptvnator_g20s.ahk`. Reload with `Ctrl+Alt+R` after editing.
+Keys are set in `input-profiles.json`, everything else at the top of `iptvnator_g20s.ahk`. Reload with `Ctrl+Alt+R` after editing.
+
+## Key profiles
+
+`input-profiles.json` maps **triggers** (keys and gestures) to **commands**. The script defines what each command does in each column, whatever key triggered it.
+
+| Setting | Meaning |
+| --- | --- |
+| `activeProfiles` | Profiles loaded together, e.g. `["g20s", "keyboard"]` |
+| `timings.holdMs` | Duration of a long press (450) |
+| `timings.doublePressMs` | Maximum gap between two presses of a double press (350). A single OK is delayed by this amount while watching |
+| `profiles.<name>.<command>` | List of triggers for that command |
+
+Commands: `up`, `down`, `left`, `right`, `goToList`, `goToGuide`, `ok`, `toggleFullscreen`, `back`, `home`, `channelNext`, `channelPrevious`, `playPause`, `channelNumber`.
+
+Trigger syntax:
+
+| Form | Example | Meaning |
+| --- | --- | --- |
+| Key | `ArrowUp`, `BrowserBack`, `KeyF` | Physical key, [`KeyboardEvent.code`](https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values) style names, independent of the keyboard layout |
+| Combination | `Ctrl+ArrowLeft`, `Shift+F10` | `Ctrl`, `Shift` or `Alt` |
+| Long press | `hold:ArrowDown` | Ignored in navigation mode and in fullscreen, where the key acts at once |
+| Double press | `double:Enter` | |
+| Digits | `Digit0-9` | Number row, for `channelNumber` only |
+
+- To support another remote, find what its buttons send with `g20s_diagnostic.ahk`, add a profile, and list it in `activeProfiles`.
+- Within the active profiles, a trigger can only belong to one command. An invalid file is reported at start-up.
+- `KeyF` (fullscreen), `Space` and `KeyK` (play/pause) are already IPTVnator shortcuts: they are listed for reference and left untouched, so they can still be typed in the search box.
+- The accepted key names are listed in `lib/input_profiles.ahk` (`INPUT_KEYS`).
 
 ## General settings
 
@@ -9,9 +37,7 @@ All settings are at the top of `iptvnator_g20s.ahk`. Reload with `Ctrl+Alt+R` af
 | `API_BASE` | `http://localhost:8765/api/remote-control` | IPTVnator remote-control address (change the port if you changed it in IPTVnator) |
 | `DIGIT_TIMEOUT` | `1500` ms | Delay after the last digit before switching channel |
 | `MAX_DIGITS` | `4` | Channel number length that triggers an immediate switch |
-| `DOUBLE_OK_MS` | `350` ms | Maximum gap between two OK presses for fullscreen. A single OK is delayed by this amount while watching |
-| `LONG_PRESS_MS` | `450` ms | Duration of a long press |
-| `NAV_TIMEOUT` | `60000` ms | Navigation mode ends after this much inactivity |
+| `NAV_TIMEOUT` | `0` (never) | If set, navigation mode ends after this many milliseconds of inactivity |
 
 ## Positions (`NAV` map)
 
@@ -45,6 +71,6 @@ The conversion takes into account:
 - **IPTVnator's window** position and size (it does not need to be maximised).
 - **Anchoring**: elements stuck to the bottom (programme strip, settings icon) or to the right (end of the grid) are computed from that edge.
 
-The startup line of the log records the resolution and scaling, e.g. `écran 3840x2160 à 150 %`.
+The startup line of the log records the resolution and scaling, e.g. `screen 3840x2160 at 150 %`.
 
 What is *not* handled: IPTVnator changing its layout on small windows (collapsed sidebar, different number of columns in the episode grid). In that case adjust the values above.

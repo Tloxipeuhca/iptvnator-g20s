@@ -9,7 +9,7 @@
 
 ## CH+ / CH- or digits do nothing
 
-- Press `Ctrl+Alt+T`. `API injoignable` means IPTVnator's remote control is off: *Settings → Remote control*.
+- Press `Ctrl+Alt+T`. `API unreachable` means IPTVnator's remote control is off: *Settings → Remote control*.
 - Channel numbers are those of your playlist.
 
 ## My changes are not taken into account
@@ -21,11 +21,19 @@ Classic AutoHotkey pitfall: a `;` preceded by a space starts a comment, even ins
 ## The cursor lands next to the item
 
 - The layout differs from the reference (other IPTVnator version, scaling, small window). See [configuration](configuration.md).
-- `g20s_script.log` shows the detected section and page (`Section : series`, `Page : grid (...)`). If the page type is wrong, the colours logged there tell why.
+- `g20s_script.log` shows the detected section and page (`Section: series`, `Page: grid (...)`). If the page type is wrong, the colours logged there tell why.
 
 ## Typing in IPTVnator's search box produces odd results
 
-Remote digits and OK are captured by the script. Press `Ctrl+Alt+S` to suspend it while typing with the keyboard, then again to resume.
+The script captures digits, OK, arrows, Esc, Ctrl+arrows, Ctrl+Home and Page Up / Down: it cannot tell that you are typing in a text field. Press `Ctrl+Alt+S` to suspend it while typing with the keyboard, then again to resume.
+
+## "Invalid profiles file" at start-up
+
+The message names the problem (unknown command or key, trigger used twice, JSON line). Fix `input-profiles.json` and reload with `Ctrl+Alt+R`; until then only the `Ctrl+Alt` shortcuts work.
+
+## Back does not close a window as expected
+
+On the picture, Back sends Esc and then moves to the list: the script cannot detect whether a window was open.
 
 ## Logs
 

@@ -19,10 +19,18 @@ This is needed because IPTVnator has no keyboard shortcut to change channel whil
 
 ## 2. Key remapping
 
-- The number row of a French AZERTY keyboard produces `& é " ' ( - è _ ç à` instead of digits. The script binds the **scan codes** `SC002`–`SC00B` (physical keys) rather than characters, so it works whatever the layout and avoids AutoHotkey parsing issues with characters like `(` and `"`.
+The chain is **trigger → command → behaviour in the current column**:
+
+- `input-profiles.json` maps keys and gestures to commands; `lib/input_profiles.ahk` turns them into hotkeys at start-up.
+- `HandleInput` recognises the gesture (press, long press, double press) and calls `RunCommand`.
+- Behaviours only know commands, never keys.
+
+Details:
+
+- The number row of a French AZERTY keyboard produces `& é " ' ( - è _ ç à` instead of digits. Digits and letters are bound by **scan code** (physical keys) rather than characters, so it works whatever the layout and avoids AutoHotkey parsing issues with characters like `(` and `"`.
 - Digits are buffered for 1.5 s, then sent to the API as one channel number. OK sends them immediately.
-- `Browser_Back`, `Browser_Home`, `AppsKey`, `Media_*` and `PgUp`/`PgDn` (what the G20S Pro sends) are mapped to IPTVnator actions.
-- Hotkeys are only active while IPTVnator is the foreground window (`#HotIf WinActive(...)`).
+- The G20S Pro sends `Browser_Back`, `Browser_Home`, `AppsKey`, `Media_*` and `PgUp`/`PgDn`.
+- Hotkeys are only active while IPTVnator is the foreground window (`HotIfWinActive`).
 
 ## 3. Navigation layer
 
@@ -47,4 +55,4 @@ Every detection is written to `g20s_script.log` with the measured colours, which
 
 ### Long press
 
-A long press is detected with `KeyWait` on the **physical** key state. Short presses are forwarded unchanged, so normal IPTVnator shortcuts keep working.
+A long press is detected with `KeyWait` on the **physical** key state. On the picture, a short press keeps its normal meaning, so IPTVnator shortcuts keep working.
