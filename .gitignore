@@ -7,3 +7,6 @@ tvjs/cache/
 
 # Backups
 *.bak
+
+# Local repository backups
+*.bundle

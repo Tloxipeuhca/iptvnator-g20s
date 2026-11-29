@@ -1,4 +1,8 @@
-# Draft: pull request on 4gray/iptvnator (not published yet)
+# Pull request on 4gray/iptvnator
+
+Published 2026-11-29: <https://github.com/4gray/iptvnator/pull/2375> (head `74252f3b9`), announced in
+<https://github.com/4gray/iptvnator/issues/1678#issuecomment-7261622684>.
+The text below is the description as published.
 
 ## Title
 
@@ -8,7 +12,7 @@ feat(workspace): couch mode for TV remotes, and channel keys in Xtream and Stalk
 
 ## What changed
 
-**Channel keys (#1678).** Page Up / Page Down switch to the previous / next channel in Xtream and Stalker live TV, as in M3U playlists. The rules for when the key belongs to the live view moved into one shared helper, used by the three views.
+**Channel keys (#1678).** Page Up / Page Down switch to the previous / next channel in Xtream and Stalker live TV, as in M3U playlists. The rules for when the key belongs to the live view moved into one helper used by the three views. This is the first commit.
 
 **Couch mode (#1337), opt-in.** Settings → General → Couch mode, off by default. It starts as soon as the setting is saved; switching it off applies at the next start. While it has not been on, nothing is loaded and no listener is attached.
 
@@ -23,13 +27,14 @@ feat(workspace): couch mode for TV remotes, and channel keys in Xtream and Stalk
 | Home (`Ctrl+Home`) | Go to the picture | Return to the item left |
 | Home twice | Section icons | Section icons |
 | Menu | Fullscreen while something plays | Toggle fullscreen |
+| Previous / next media keys | Jump 1 minute while something plays | Same |
 | Page Up / Down | Previous / next channel | Same |
 
-Opening a film or series page selects Play (or Resume), so a second OK starts it.
+Opening a film or series page selects Play (or Resume), so a second OK starts it. Contract: `docs/architecture/couch-mode.md`.
 
-Contract: `docs/architecture/couch-mode.md`.
+Outside couch mode, the changes to existing behaviour are Page Up / Page Down in the Xtream and Stalker live views, and a cancelable `iptvnator:back-request` event raised before the platform Back gesture.
 
-Outside couch mode, the changes to existing behaviour are: Page Up / Page Down in Xtream and Stalker live views, and a cancelable `iptvnator:back-request` event raised before the platform Back gesture.
+Closes #1678. Refs #1337.
 
 ## Why
 
@@ -42,33 +47,27 @@ Key remapping (#2084), channel numbers for Xtream and Stalker, configurable jump
 ## Questions
 
 1. Is sharing `tv.js` between the TV shell and the desktop app acceptable, or would you rather have the focus handling in Angular?
-2. Would you prefer this split, with the channel keys (first commit) as their own pull request?
+2. Would you prefer a split, with the channel keys (first commit) as their own pull request?
 
 ## Release note
 
 - [x] Added a note under `.changes/`
+- [ ] Not needed (test-only, docs, CI, or a refactor with no behavior change)
+
+The two strings of the new setting were translated with AI help and have not been reviewed by native speakers.
 
 ## Checks
 
 - [x] Tests added or updated for the changed behavior
 - [x] `pnpm run lint` and the affected `pnpm nx test <project>` pass
 
-<!-- TO REDO on the final commit: these results predate the immediate
-     activation commit. -->
-On `fa10b3166`:
+On `74252f3b9`:
 
-- `pnpm run pr:check` against `fb59a20c6`, Linux (Node 24.22.1): passed. `renderer.initialBytes` is 1,199,312 of 1,200,301, with the couch mode loaded on demand. An earlier run failed once in `activity-sync-client.spec.ts` ("does not reclaim a reset from a recreated renderer"), which this change does not touch; the next two runs passed.
-- Windows 11: new Electron E2E `couch-mode.e2e.ts` passes against the production build; the back gesture, settings, keyboard focus ring and live sidebar specs passed on `3f43cc723`, before the three follow-up commits (27 passed, 1 skipped).
-- Windows 11, Embedded MPV (native), local Xtream mock: Home, volume, jumps, fullscreen before and after seeking, and channel keys checked with a temporary local spec.
-- `node --test tv-shell/tests/*.test.mjs`: 35 passed.
-- TV remote suites against the PWA build, as in the APK workflow (`tv-remote.mjs`, `tv-longlist.mjs`, Linux): 150 checks passed, none failed.
-- Local Codex and Greptile reviews: not run.
-- Not tried on macOS or on a Linux desktop.
-
-<!-- TO COMPLETE BEFORE PUBLISHING: hardware remote test. -->
+- `pnpm run pr:check` against `fb59a20c6`, Linux (Node 24.22.1): passed. `renderer.initialBytes` is 1,199,443 of 1,200,301, with the couch mode loaded on demand.
+- Windows 11, production build: the Electron E2E specs `couch-mode`, `back-gestures`, `settings`, `keyboard-focus-ring` and `live-sidebar-collapse`: 28 passed, 4 skipped, and 1 failed (`every Tab stop shows one visible ring`, an Add playlist dialog stayed open). That test passed twice when run again on its own.
+- TV shell (`tv.js` unchanged since these ran): `node --test tv-shell/tests/*.test.mjs`, 35 passed; `tv-remote.mjs` and `tv-longlist.mjs` against the PWA build on Linux, 150 checks passed.
+- On an earlier commit, Windows 11 with Embedded MPV (native) and the local Xtream mock: Home, volume, jumps, fullscreen before and after seeking, and channel keys checked with a temporary local spec.
+- Hand-tried on Windows 11 with a Bluetooth G20S Pro remote on an earlier commit of this branch: navigation worked. The Home key, the previous/next media keys, Menu after seeking and the Play selection have not been separately confirmed on the remote.
+- Not run: local Codex and Greptile reviews. Not tried on macOS or on a Linux desktop.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
-## Comment on #1678 (post after the pull request exists)
-
-I opened #PR, which adds Page Up / Page Down channel switching to Xtream and Stalker live TV, using the same rules as M3U playlists. It also proposes an opt-in couch mode for TV remotes (#1337). The channel keys are a separate first commit, so I can split them into their own pull request if you prefer.

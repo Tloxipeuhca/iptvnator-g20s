@@ -15,7 +15,7 @@ IPTVnator (Angular + Electron, IPTV player) is built for mouse and keyboard. Out
 | Step | What | Status |
 | --- | --- | --- |
 | **1. Quick workaround** | One AutoHotkey v2 script that adds the missing navigation from outside the app | **Done, in daily use** (this repo) |
-| 2. Native solution | Contribute keyboard / remote navigation to IPTVnator itself | Evaluated, not started |
+| 2. Native solution | Contribute keyboard / remote navigation to IPTVnator itself | Proposed upstream, awaiting review ([PR #2375](https://github.com/4gray/iptvnator/pull/2375), see `docs/proposal/pull-request.md`) |
 
 ### Step 1 — the workaround (this repository)
 
