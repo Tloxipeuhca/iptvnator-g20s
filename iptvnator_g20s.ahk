@@ -7,6 +7,7 @@
 
 #Include lib\json.ahk
 #Include lib\input_profiles.ahk
+#Include lib\remote_hid.ahk
 
 ; ===================== Settings =====================
 global API_BASE      := "http://localhost:8765/api/remote-control"
@@ -15,6 +16,15 @@ global MAX_DIGITS    := 4
 global PROFILE_FILE  := A_ScriptDir "\input-profiles.json"
 global holdMs        := 450    ; long press duration (overridden by the profiles file)
 global doublePressMs := 350    ; maximum gap of a double press (same)
+global homeDoubleMs  := 500    ; Home pressed twice within this time = icon menu (same)
+global seekSeconds   := 60     ; length of a seek jump, in seconds (same)
+global SEEK_STEP     := 5      ; seconds moved by one arrow press in IPTVnator
+global SEEK_KEY_MS   := 30     ; pause between two arrow presses of a jump
+global arrowSeconds  := [10, 60, 600]  ; picture: jump for 1, 2, 3 quick left/right presses (profiles file)
+global multiPressMs  := 400    ; time left to press again before the jump starts (same)
+global zapSettleMs   := 600    ; CH+/CH-: pause after the last press before changing channel (same)
+global zapGapMs      := 2000   ; minimum time between two channel changes (same)
+global numberOffset  := 0      ; typed channel number = position in the list + offset (same)
 
 ; --- Navigation mode (positions measured on a maximised IPTVnator, 4K screen) ---
 ; Values in a 1456 px wide reference frame, converted to the real screen size.
@@ -50,19 +60,39 @@ global REF_DPI_SCALE   := 1.5           ; Windows scaling of the measurement PC 
 global digitBuffer := ""
 global lastOk := 0, okCanDouble := false
 global pendingPress := ""  ; single press waiting for a possible double press
+global seekQueue := 0      ; arrow presses still to send: positive = forward, negative = back
+global arrowDir := 0, arrowCount := 0  ; quick left/right presses being counted
+global onPicture := false  ; true after Home went to the picture: arrows must skip the lists
+global lastList := ""      ; column left last, where Home on the picture goes back to
+global lastHomeAt := 0, homeCount := 0
+global buttonCommands := Map()  ; HID usage code -> command, for buttons that are not keys
+global zapDelta := 0, lastZapAt := 0   ; CH+/CH- presses being counted, time of the last change
 global pageKind := ""      ; "player" when an episode/movie plays inside its page (the player pushes the list down)
 global epY0 := 398         ; position of the first episode row on the current page
 global navMode := ""      ; "", "cat", "ch", "prg"
 global navX := 0, navY := 0, railIdx := 6
 global navMem := Map()   ; last position per column (restored when coming back)
 global LOG_FILE := A_ScriptDir "\g20s_script.log"
+; "cursor": the script moves the mouse pointer (default). "tvjs": tv.js, loaded in IPTVnator by
+; tvjs\launcher.mjs, handles the navigation and the script only adds what tv.js lacks.
+global APP_MODE := A_Args.Length && A_Args[1] = "tvjs" ? "tvjs" : "cursor"
+; Commands the script handles in tv.js mode; every other key goes to the application
+global TV_PIPE := "\\.\pipe\iptvnator-g20s"   ; served by tvjs\launcher.mjs
+global heldKeys := Map(), isRepeat := false    ; to tell a held key from a new press
+global TV_COMMANDS := Map("up", true, "down", true, "left", true, "right", true, "ok", true,
+    "back", true, "home", true, "toggleFullscreen", true, "playPause", true,
+    "channelNext", true, "channelPrevious", true, "channelNumber", true,
+    "seekForward", true, "seekBackward", true, "voiceSearch", true)
 Log("=== Script started (AHK " A_AhkVersion ", screen " A_ScreenWidth "x" A_ScreenHeight " at " Round(A_ScreenDPI / 96 * 100) " %) ===")
+Log("Mode: " APP_MODE)
 
 GroupAdd("IPTV", "ahk_exe IPTVnator.exe")
-TrayTip("G20S script running", "Ctrl+Alt+S: pause  |  Ctrl+Alt+T: test the API", "Iconi Mute")
+TrayTip("G20S script running (" APP_MODE " mode)", "Ctrl+Alt+S: pause  |  Ctrl+Alt+T: test the API", "Iconi Mute")
 
 ; IPTVnator hotkeys read from the profiles file
 RegisterInputs()
+; Keys must reach IPTVnator's interface, not the video window drawn over it
+SetTimer(KeepKeyboardOnPage, 300)
 ; Control from g20s.ps1: suspend, resume, read the state
 OnMessage(DllCall("RegisterWindowMessage", "Str", "iptvnator-g20s.control", "UInt"), OnControl)
 
@@ -91,18 +121,35 @@ OnControl(action, *) {
 ; ===================== Input: trigger -> command =====================
 ; Creates the hotkeys described by the profiles, active when IPTVnator is in the foreground
 RegisterInputs() {
-    global holdMs, doublePressMs
+    global holdMs, doublePressMs, seekSeconds, arrowSeconds, multiPressMs, zapSettleMs, zapGapMs
+    global numberOffset, homeDoubleMs, buttonCommands
     try {
         profiles := LoadInputProfiles(PROFILE_FILE)
         holdMs := profiles["holdMs"], doublePressMs := profiles["doublePressMs"]
+        seekSeconds := profiles["seekSeconds"]
+        arrowSeconds := profiles["arrowSeconds"], multiPressMs := profiles["multiPressMs"]
+        zapSettleMs := profiles["zapSettleMs"], zapGapMs := profiles["zapGapMs"]
+        numberOffset := profiles["numberOffset"], homeDoubleMs := profiles["homeDoubleMs"]
         HotIfWinActive("ahk_group IPTV")
-        for hotkeyName, binding in profiles["bindings"]
-            Hotkey(hotkeyName, InputHandler(binding))
+        registered := 0
+        for hotkeyName, binding in profiles["bindings"] {
+            if (APP_MODE = "tvjs" && !(binding := TvBinding(binding)))
+                continue
+            ; A second Home must get through while the first one is still working
+            threads := binding.Has("press") && binding["press"] = "home" ? "T2" : ""
+            Hotkey(hotkeyName, InputHandler(binding), threads)
+            if (APP_MODE = "tvjs")
+                Hotkey(hotkeyName " up", ReleaseHandler(binding["key"]))
+            registered++
+        }
         HotIfWinActive()
+        buttonCommands := profiles["buttons"]
+        if buttonCommands.Count
+            ListenConsumerButtons(OnButton)
         names := ""
         for name in profiles["names"]
             names .= (A_Index > 1 ? ", " : "") name
-        Log("Profiles: " names " (" profiles["bindings"].Count " shortcuts)")
+        Log("Profiles: " names " (" registered " shortcuts)")
     } catch as e {
         HotIfWinActive()
         Log("PROFILE ERROR: " e.Message)
@@ -112,16 +159,129 @@ RegisterInputs() {
 }
 
 InputHandler(binding) => (*) => HandleInput(binding)
+ReleaseHandler(key) => (*) => heldKeys.Has(key) ? heldKeys.Delete(key) : ""
+
+; A button that is not a key: same rules as the hotkeys (IPTVnator in front, not suspended)
+OnButton(usage) {
+    if (buttonCommands.Has(usage) && !A_IsSuspended && WinActive("ahk_group IPTV")) {
+        Log("Button " Format("{:04X}", usage) " -> " buttonCommands[usage])
+        ; Run outside the message handler: the command may wait
+        SetTimer(RunCommand.Bind(buttonCommands[usage]), -1)
+    }
+}
+
+; The part of a binding that applies in tv.js mode ("" if none): single presses only, and
+; only for the commands tv.js does not already handle from the native key
+TvBinding(binding) {
+    command := binding.Has("press") ? binding["press"] : ""
+    if !TV_COMMANDS.Has(command)
+        return ""
+    if (command = "back" && binding["key"] != "Browser_Back")    ; Esc and Alt+Left stay native
+        return ""
+    return Map("hotkey", binding["hotkey"], "key", binding["key"], "digit", binding["digit"], "press", command)
+}
+
+; Behaviours in tv.js mode. The embedded video window can keep keys from reaching the
+; interface, so they go to the application through the launcher's channel instead.
+RunTvCommand(command, digit) {
+    Log("  [tvjs] " command)
+    switch command, true {
+        case "up":               PageKey("ArrowUp")
+        case "down":             PageKey("ArrowDown")
+        case "left":             PageKey("ArrowLeft")
+        case "right":            PageKey("ArrowRight")
+        case "ok":               TvOk()
+        case "back":             PageKey("F9")                  ; tv.js "Back" in a desktop browser
+        case "home":             PageKey("Home", true)          ; Ctrl+Home, see tvjs\desktop.js
+        case "toggleFullscreen": PageSend("fullscreen", "f")
+        case "playPause":        PageKey("k")                   ; unlike Space, never presses a button
+        case "channelNext":      ChannelNext()
+        case "channelPrevious":  ChannelPrev()
+        case "channelNumber":    AddDigit(digit)
+        case "seekForward":      PageKey("F13")                 ; one jump
+        case "seekBackward":     PageKey("F14")
+    }
+}
+
+; OK validates a channel number being typed, otherwise goes to the application
+TvOk() {
+    if (digitBuffer != "")
+        return SubmitNumber()
+    PageKey("Enter")
+}
+
+; A key press inside the application
+PageKey(key, ctrl := false) {
+    fallback := (ctrl ? "^" : "") (StrLen(key) > 1 ? "{" StrReplace(key, "Arrow") "}" : key)
+    PageSend("key " key " " (ctrl ? 1 : 0) " " (isRepeat ? 1 : 0), fallback)
+}
+
+; One line to tvjs\launcher.mjs; the ordinary key is sent if the channel is not available
+PageSend(message, fallback) {
+    try {
+        channel := FileOpen(TV_PIPE, "w", "UTF-8-RAW")
+        channel.Write(message "`n")
+        channel.Close()
+    } catch as e {
+        Log("  -> channel unavailable (" e.Message "), key sent instead")
+        Send(fallback)
+    }
+}
+
+; Embedded MPV draws the video in child windows. When one of them takes the keyboard, the
+; interface no longer receives any key (Menu, arrows, OK...): give the focus back.
+KeepKeyboardOnPage() {
+    if !(window := WinActive("ahk_group IPTV"))
+        return
+    focus := FocusedWindow()
+    if (focus && IsVideoWindow(focus)) {
+        try {
+            ControlFocus(window)
+            Log("Keyboard was on the video window: given back to IPTVnator")
+        } catch as e {
+            Log("  -> ERROR focus " e.Message)
+        }
+    }
+}
+
+; Window holding the keyboard in the foreground application, 0 if unknown
+FocusedWindow() {
+    info := Buffer(8 + 6 * A_PtrSize + 16, 0)            ; GUITHREADINFO
+    NumPut("UInt", info.Size, info)
+    return DllCall("GetGUIThreadInfo", "UInt", 0, "Ptr", info) ? NumGet(info, 8 + A_PtrSize, "Ptr") : 0
+}
+
+IsVideoWindow(hwnd) {
+    try return WinGetClass("ahk_id " hwnd) ~= "^(mpv|IPTVnatorEmbeddedMpvHostWindow)$"
+    return false
+}
+
+; Class of the active window and of the window holding the keyboard, for the log
+FocusInfo() {
+    try {
+        window := WinExist("A")
+        focus := FocusedWindow()
+        return "window " WinGetClass(window) ", focus " (focus ? WinGetClass("ahk_id " focus) : "none")
+    } catch as e {
+        return "focus unknown (" e.Message ")"
+    }
+}
 
 ; Recognises the gesture (press, long press or double press), then runs the mapped command
 HandleInput(binding) {
+    global isRepeat
     key := binding["key"]
+    if (APP_MODE = "tvjs")
+        isRepeat := heldKeys.Has(key), heldKeys[key] := true
     if binding.Has("hold") && navMode = "" && !IsFullscreen() {
         if !KeyWait(key, "T" holdMs / 1000) {
             KeyWait(key)
             return RunCommand(binding["hold"])
         }
     }
+    command := binding.Has("press") ? binding["press"] : ""
+    if (APP_MODE = "cursor" && (command = "left" || command = "right") && (navMode = "" || IsFullscreen()))
+        KeyWait(key)                             ; holding the key counts as a single press
     if binding.Has("double")
         return PressOrDouble(binding)
     if binding.Has("press")
@@ -162,6 +322,8 @@ RunPending(command) {
 ; ===================== Commands =====================
 ; Behaviours depend on the command and the column, never on the key used.
 RunCommand(command, digit := "") {
+    if (APP_MODE = "tvjs")
+        return RunTvCommand(command, digit)
     switch command, true {
         case "up":               Direction("Up")
         case "down":             Direction("Down")
@@ -177,13 +339,65 @@ RunCommand(command, digit := "") {
         case "channelPrevious":  ChannelPrev()
         case "playPause":        Send("{Space}")
         case "channelNumber":    AddDigit(digit)
+        case "seekForward":      Seek(1)
+        case "seekBackward":     Seek(-1)
+        case "voiceSearch":      VoiceSearch()
     }
 }
 
-; On the picture and in fullscreen, arrows keep their normal role (volume, seek)
+; Left / right on the picture: counts quick presses, then jumps by the matching duration
+ArrowSeek(direction) {
+    global arrowDir, arrowCount
+    if (arrowCount && arrowDir != direction)
+        FlushArrows()                            ; the other direction ends the count
+    arrowDir := direction
+    arrowCount += 1
+    if (arrowCount >= arrowSeconds.Length)
+        return FlushArrows()                     ; longest jump reached: no need to wait
+    SetTimer(FlushArrows, -multiPressMs)
+}
+
+FlushArrows() {
+    global arrowCount
+    SetTimer(FlushArrows, 0)
+    if !arrowCount
+        return
+    length := arrowSeconds[arrowCount]
+    arrowCount := 0
+    Jump(arrowDir, length)
+}
+
+; Previous / Next keys: one fixed jump
+Seek(direction) => Jump(direction, seekSeconds)
+
+; Jumps in the video with IPTVnator's own arrow shortcuts, one press per timer tick:
+; the script keeps reacting meanwhile, and repeated jumps add up
+Jump(direction, seconds) {
+    global seekQueue
+    Log("Seek " (direction > 0 ? "+" : "-") seconds " s")
+    seekQueue += direction * (seconds // SEEK_STEP)
+    SetTimer(SeekStep, SEEK_KEY_MS)
+}
+
+SeekStep() {
+    global seekQueue
+    if (seekQueue = 0 || !WinActive("ahk_group IPTV")) {
+        seekQueue := 0                           ; never send arrows to another application
+        return SetTimer(SeekStep, 0)
+    }
+    ; Ctrl+arrow reaches the player even when a list (or tv.js) would keep a plain arrow
+    Send(seekQueue > 0 ? "^{Right}" : "^{Left}")
+    seekQueue += seekQueue > 0 ? -1 : 1
+}
+
+; On the picture and in fullscreen: left / right seek, up / down change the volume
 Direction(key) {
-    if (navMode = "" || IsFullscreen())
-        return Send("{" key "}")
+    if (navMode = "" || IsFullscreen()) {
+        if (key = "Left" || key = "Right")
+            return ArrowSeek(key = "Right" ? 1 : -1)
+        ; After Home, a list may still have the keyboard focus: Ctrl+arrow skips it
+        return Send(onPicture ? "^{" key "}" : "{" key "}")
+    }
     NavKey(key)
 }
 
@@ -208,19 +422,60 @@ GoToGuide() {
         NavEnter(DetectSection() = "live" ? "prg" : ContentMode())
 }
 
-; Icon menu, from anywhere
+; One press: from a list to the picture, from the picture back to the list.
+; Two quick presses: the icon menu.
 GoHome() {
+    global lastHomeAt, homeCount
+    double := lastHomeAt && A_TickCount - lastHomeAt < homeDoubleMs
+    lastHomeAt := double ? 0 : A_TickCount
+    press := ++homeCount
     if IsFullscreen() {
         if (navMode != "")
             NavExit("fullscreen")
         Send("{Escape}")
         Sleep(600)
-        if IsFullscreen()
+        if (press != homeCount || IsFullscreen())    ; a newer Home press took over
             return
-    } else if (navMode = "prg") {
-        Send("{Escape}")                         ; close an open programme detail
+        return double ? GoRail() : GoList()
     }
+    if double
+        return GoRail()
+    if (navMode = "")
+        return GoList()
+    GoPicture()
+}
+
+; Back to the column left last, on the item that was selected there
+GoList() => lastList != "" ? NavEnter(lastList) : GoToList()
+
+GoPicture() {
+    global onPicture
+    NavExit("home", navMode = "prg")
+    onPicture := true
+}
+
+; Icon menu, on the icon of the section on screen
+GoRail() {
+    global railIdx
+    current := DetectSection()
+    for idx, name in RAIL_SECTION
+        if (name = current)
+            railIdx := idx, navMem["rail"] := [NAV["railX"], RailY(idx), idx]
     NavEnter("rail")
+}
+
+; Opens IPTVnator's search and starts Windows voice typing (it uses the PC's microphone).
+; Pressing again stops or restarts the dictation.
+VoiceSearch() {
+    if (navMode != "")
+        NavExit("voice search")
+    if IsFullscreen() {
+        Send("{Escape}")
+        Sleep(600)
+    }
+    Send("^f")                                   ; IPTVnator: global search
+    Sleep(700)
+    Send("#h")                                   ; Windows: voice typing
 }
 
 ToggleFullscreen() {
@@ -229,9 +484,49 @@ ToggleFullscreen() {
     Send("f")
 }
 
-; In IPTVnator's API, "down" = next channel, "up" = previous channel
-ChannelNext() => ApiPost("/channel/down")
-ChannelPrev() => ApiPost("/channel/up")
+ChannelNext() => Zap(1)
+ChannelPrev() => Zap(-1)
+
+; Loading channels in quick succession makes the player fail ("loading failed"): count the
+; presses, then change channel once, and never sooner than zapGapMs after the previous change
+Zap(step) {
+    global zapDelta
+    zapDelta += step
+    ToolTip("Channel " (zapDelta > 0 ? "+" : "") zapDelta, A_ScreenWidth // 2, A_ScreenHeight // 8)
+    wait := lastZapAt ? Max(zapSettleMs, zapGapMs - (A_TickCount - lastZapAt)) : zapSettleMs
+    SetTimer(FlushZap, -Max(wait, 1))
+}
+
+FlushZap() {
+    global zapDelta, lastZapAt
+    delta := zapDelta, zapDelta := 0
+    ToolTip()
+    if !delta                                    ; back and forth: stay on the channel
+        return
+    lastZapAt := A_TickCount
+    if (Abs(delta) > 1 && (current := CurrentChannel()))
+        return ApiPost("/channel/select-number", '{"number":' Max(current + delta, 1) '}')
+    ; In IPTVnator's API, "down" = next channel, "up" = previous channel
+    ApiPost(delta > 0 ? "/channel/down" : "/channel/up")
+}
+
+; Number of the live channel being played, 0 if unknown
+CurrentChannel() {
+    try {
+        req := ComObject("WinHttp.WinHttpRequest.5.1")
+        req.SetTimeouts(500, 500, 1500, 1500)
+        req.Open("GET", API_BASE "/status", false)
+        req.Send()
+        status := JsonParse(req.ResponseText)
+        if status.Has("data")
+            status := status["data"]
+        if (status["isLiveView"] && IsInteger(status["channelNumber"]))
+            return status["channelNumber"]
+    } catch as e {
+        Log("  -> ERROR status " e.Message)
+    }
+    return 0
+}
 
 AddDigit(d) {
     global digitBuffer
@@ -251,7 +546,10 @@ SubmitNumber() {
         return
     n := Integer(digitBuffer)
     digitBuffer := ""
-    if ApiPost("/channel/select-number", '{"number":' n '}')
+    position := n - numberOffset                 ; IPTVnator counts positions in the list from 1
+    if (position < 1)
+        ToolTip("No channel " n, A_ScreenWidth // 2, A_ScreenHeight // 8)
+    else if ApiPost("/channel/select-number", '{"number":' position '}')
         ToolTip("→ Channel " n, A_ScreenWidth // 2, A_ScreenHeight // 8)
     SetTimer(() => ToolTip(), -1500)
 }
@@ -398,7 +696,10 @@ FR(fx) {                       ; value measured from the RIGHT -> position from 
 RailY(i) => (i = RAIL_Y.Length ? FB(RAIL_Y[i]) : RAIL_Y[i])   ; Settings is anchored at the bottom
 
 NavEnter(mode) {
-    global navMode, navX, navY, railIdx
+    global navMode, navX, navY, railIdx, onPicture
+    if (APP_MODE = "tvjs")                            ; the cursor never moves in tv.js mode
+        return
+    onPicture := false
     if (navMode != "")
         navMem[navMode] := [navX, navY, railIdx]      ; remember the column being left
     navMode := mode
@@ -509,10 +810,11 @@ NavOk() {
 }
 
 NavExit(reason := "timeout", closePopup := false) {
+    global lastList
     global navMode, navX, navY, railIdx
     Log("Navigation: exit (" reason ")")
     if (navMode != "")
-        navMem[navMode] := [navX, navY, railIdx]
+        navMem[navMode] := [navX, navY, railIdx], lastList := navMode
     if closePopup
         Send("{Escape}")                         ; close an open programme detail
     navMode := ""

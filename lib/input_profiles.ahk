@@ -4,7 +4,8 @@
 
 ; Commands the script can run
 global INPUT_COMMANDS := ["up", "down", "left", "right", "goToList", "goToGuide", "ok",
-    "toggleFullscreen", "back", "home", "channelNext", "channelPrevious", "playPause", "channelNumber"]
+    "toggleFullscreen", "back", "home", "channelNext", "channelPrevious", "playPause", "channelNumber",
+    "seekForward", "seekBackward", "voiceSearch"]
 
 ; Physical key names (KeyboardEvent.code) -> AutoHotkey names.
 ; Letters and digits by scan code: independent of the keyboard layout (AZERTY, QWERTY).
@@ -27,33 +28,86 @@ global INPUT_KEYS := Map(
     "KeyX", "SC02D", "KeyC", "SC02E", "KeyV", "SC02F", "KeyB", "SC030", "KeyN", "SC031",
     "KeyM", "SC032")
 
+; Buttons that are not keys, by HID consumer usage code (see lib\remote_hid.ahk)
+global INPUT_BUTTONS := Map("VoiceCommand", 0x00CF)
+
 ; Triggers IPTVnator already understands: left untouched, otherwise these characters
 ; could no longer be typed in the search box.
 global INPUT_NATIVE := Map("toggleFullscreen:KeyF", true, "playPause:Space", true, "playPause:KeyK", true)
 
-; Reads the file and returns Map("holdMs", n, "doublePressMs", n, "names", [...], "bindings", Map)
+; Reads the file and returns
+; Map("holdMs", n, "doublePressMs", n, "seekSeconds", n, "arrowSeconds", [...], "multiPressMs", n,
+;     "zapSettleMs", n, "zapGapMs", n, "numberOffset", n, "homeDoubleMs", n,
+;     "names", [...], "bindings", Map, "buttons", Map(usage code, command))
 LoadInputProfiles(path) {
     data := JsonParse(FileRead(path, "UTF-8"))
     if !(data is Map) || !data.Has("profiles") || !data.Has("activeProfiles")
         throw Error("'activeProfiles' and 'profiles' are required.")
     timings := data.Has("timings") ? data["timings"] : Map()
+    seekSeconds := data.Has("seekSeconds") ? data["seekSeconds"] : 60
+    if !IsJumpLength(seekSeconds)
+        throw Error("'seekSeconds' must be a multiple of 5 between 5 and 600.")
+    ; Left / right on the picture: jump length for one, two, three... quick presses
+    arrows := data.Has("arrowSeek") ? data["arrowSeek"] : Map()
+    arrowSeconds := arrows.Has("seconds") ? arrows["seconds"] : [10, 60, 600]
+    multiPressMs := arrows.Has("multiPressMs") ? arrows["multiPressMs"] : 400
+    if !(arrowSeconds is Array) || arrowSeconds.Length < 1 || arrowSeconds.Length > 5
+        throw Error("'arrowSeek.seconds' must list 1 to 5 durations.")
+    for length in arrowSeconds
+        if !IsJumpLength(length)
+            throw Error("'arrowSeek.seconds' durations must be multiples of 5 between 5 and 600.")
+    if !IsInteger(multiPressMs) || multiPressMs < 150 || multiPressMs > 2000
+        throw Error("'arrowSeek.multiPressMs' must be between 150 and 2000.")
+    ; CH+ / CH-: wait for the presses to end, and leave time between two channel loads
+    zap := data.Has("zap") ? data["zap"] : Map()
+    zapSettleMs := zap.Has("settleMs") ? zap["settleMs"] : 600
+    zapGapMs := zap.Has("minGapMs") ? zap["minGapMs"] : 2000
+    if !IsInteger(zapSettleMs) || zapSettleMs < 0 || zapSettleMs > 3000
+        throw Error("'zap.settleMs' must be between 0 and 3000.")
+    if !IsInteger(zapGapMs) || zapGapMs < 0 || zapGapMs > 10000
+        throw Error("'zap.minGapMs' must be between 0 and 10000.")
+    ; Typed channel number = position in the list + offset
+    numberOffset := data.Has("channelNumberOffset") ? data["channelNumberOffset"] : 0
+    if !IsInteger(numberOffset) || Abs(numberOffset) > 1000
+        throw Error("'channelNumberOffset' must be a whole number between -1000 and 1000.")
     result := Map(
+        "seekSeconds", seekSeconds,
+        "numberOffset", numberOffset,
+        "zapSettleMs", zapSettleMs,
+        "zapGapMs", zapGapMs,
+        "arrowSeconds", arrowSeconds,
+        "multiPressMs", multiPressMs,
         "holdMs", timings.Has("holdMs") ? timings["holdMs"] : 450,
         "doublePressMs", timings.Has("doublePressMs") ? timings["doublePressMs"] : 350,
+        "homeDoubleMs", timings.Has("homeDoubleMs") ? timings["homeDoubleMs"] : 500,
         "names", data["activeProfiles"],
-        "bindings", Map())
+        "bindings", Map(), "buttons", Map())
     for name in data["activeProfiles"] {
         if !data["profiles"].Has(name)
             throw Error("Unknown profile in 'activeProfiles': " name)
         for command, triggers in data["profiles"][name] {
             if !IsInputCommand(command)
                 throw Error("Profile " name ": unknown command '" command "'")
-            for trigger in triggers
-                AddTrigger(result["bindings"], command, trigger)
+            for trigger in triggers {
+                if INPUT_BUTTONS.Has(trigger)
+                    AddButton(result["buttons"], command, trigger)
+                else
+                    AddTrigger(result["bindings"], command, trigger)
+            }
         }
     }
     return result
 }
+
+AddButton(buttons, command, trigger) {
+    usage := INPUT_BUTTONS[trigger]
+    if (buttons.Has(usage) && buttons[usage] != command)
+        throw Error("'" trigger "' triggers both " buttons[usage] " and " command)
+    buttons[usage] := command
+}
+
+; IPTVnator seeks in steps of 5 seconds
+IsJumpLength(value) => IsInteger(value) && value >= 5 && value <= 600 && !Mod(value, 5)
 
 IsInputCommand(command) {
     for known in INPUT_COMMANDS

@@ -30,6 +30,7 @@ Details:
 - The number row of a French AZERTY keyboard produces `& é " ' ( - è _ ç à` instead of digits. Digits and letters are bound by **scan code** (physical keys) rather than characters, so it works whatever the layout and avoids AutoHotkey parsing issues with characters like `(` and `"`.
 - Digits are buffered for 1.5 s, then sent to the API as one channel number. OK sends them immediately.
 - The G20S Pro sends `Browser_Back`, `Browser_Home`, `AppsKey`, `Media_*` and `PgUp`/`PgDn`.
+- A jump (⏭ / ⏮, or ◀ / ▶ on the picture) is a series of IPTVnator's own 5-second seek shortcuts, sent as Ctrl+← / Ctrl+→ so that a focused list does not take them, 30 ms apart: 12 presses for 60 s, 120 (about 4 s) for 10 minutes. Repeated presses add up, and the series stops if IPTVnator loses the focus.
 - Hotkeys are only active while IPTVnator is the foreground window (`HotIfWinActive`).
 
 ## 3. Navigation layer

@@ -9,11 +9,19 @@ Keys are set in `input-profiles.json`, everything else at the top of `iptvnator_
 | Setting | Meaning |
 | --- | --- |
 | `activeProfiles` | Profiles loaded together, e.g. `["g20s", "keyboard"]` |
+| `seekSeconds` | Length of a ⏭ / ⏮ jump in seconds (60): a multiple of 5, from 5 to 600 |
+| `arrowSeek.seconds` | ◀ / ▶ on the picture: jump for one, two, three quick presses (`[10, 60, 600]`). 1 to 5 multiples of 5, up to 600; the last one starts without waiting |
+| `arrowSeek.multiPressMs` | Time left to press again before the jump starts (400, from 150 to 2000) |
+| `zap.settleMs` | CH+ / CH-: pause after the last press before the channel changes (600) |
+| `zap.minGapMs` | Minimum time between two channel changes (2000). Raise it if "loading failed" still appears |
+| `channelNumberOffset` | Typed number = position in the channel list + offset (0). With `-1`, a list starting with a title row gets 1 on its second line. Does not affect CH+ / CH- |
+| `timings.homeDoubleMs` | Home pressed twice within this time opens the icon menu (500) |
+| `resumeLastChannel` | `tvjs` mode only: at start-up, play the live channel watched last (`true`) |
 | `timings.holdMs` | Duration of a long press (450) |
 | `timings.doublePressMs` | Maximum gap between two presses of a double press (350). A single OK is delayed by this amount while watching |
 | `profiles.<name>.<command>` | List of triggers for that command |
 
-Commands: `up`, `down`, `left`, `right`, `goToList`, `goToGuide`, `ok`, `toggleFullscreen`, `back`, `home`, `channelNext`, `channelPrevious`, `playPause`, `channelNumber`.
+Commands: `up`, `down`, `left`, `right`, `goToList`, `goToGuide`, `ok`, `toggleFullscreen`, `back`, `home`, `channelNext`, `channelPrevious`, `playPause`, `channelNumber`, `seekForward`, `seekBackward`, `voiceSearch`.
 
 Trigger syntax:
 
@@ -24,6 +32,7 @@ Trigger syntax:
 | Long press | `hold:ArrowDown` | Ignored in navigation mode and in fullscreen, where the key acts at once |
 | Double press | `double:Enter` | |
 | Digits | `Digit0-9` | Number row, for `channelNumber` only |
+| Non-key button | `VoiceCommand` | HID consumer button Windows ignores; names in `INPUT_BUTTONS`. Press only |
 
 - To support another remote, find what its buttons send with `g20s_diagnostic.ahk`, add a profile, and list it in `activeProfiles`.
 - Within the active profiles, a trigger can only belong to one command. An invalid file is reported at start-up.

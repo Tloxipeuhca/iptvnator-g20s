@@ -11,13 +11,18 @@ The keys below are those of the default [profiles](configuration.md#key-profiles
 | Picture | **Long press ◀** (≈0.5 s) | Ctrl+← | Enters the content column of the current page: channel list (Live TV), poster grid (Movies/Series) or episodes (series page) |
 | Picture | **Back** | Esc, Alt+← | Closes an open window, then does the same |
 | Picture (Live TV) | **Long press ▼** | Ctrl+↓ | Enters the programme strip at the bottom |
-| Anywhere | **Home** | Ctrl+Home | Goes to the icon menu (leaves fullscreen first) |
+| A list or a menu | **Home** | Ctrl+Home | Goes to the picture |
+| Picture | **Home** | Ctrl+Home | Back to the list left last, on the same item |
+| Anywhere | **Home twice** (within 0.5 s) | Ctrl+Home twice | Icon menu, on the current section |
+| Fullscreen | **Home** | Ctrl+Home | Leaves fullscreen, then back to the list |
 | Icon menu, programme strip | **Back** | Esc, Alt+← | Back to the picture |
 | Channel list | **▶** | → | Back to the picture |
 
 Navigation mode does not end by itself: you stay in a list until you go back to the picture. (A timeout can be set with `NAV_TIMEOUT`.)
 
-Short arrow presses on the picture keep their normal meaning (volume, seek…).
+On the picture, ▲ ▼ change the volume. ◀ ▶ jump 10 s back or forward; two quick presses jump 60 s, three jump 10 minutes. The script waits 0.4 s to count the presses; holding the key counts once (a long press ◀ still enters the list).
+
+⏭ and ⏮ jump forward and back in the video, live streams included when they allow it (see [troubleshooting](troubleshooting.md#a-jump--is-shorter-than-expected-or-does-nothing)).
 
 **Fullscreen:** arrow keys keep their native role (seek, volume), Back exits fullscreen, and an active navigation mode ends when you go fullscreen with OK OK or Menu. Zapping, channel numbers and play/pause still work.
 

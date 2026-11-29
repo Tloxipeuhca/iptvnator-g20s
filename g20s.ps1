@@ -10,21 +10,27 @@
     resume     Enable the shortcuts again
     check      Validate the script syntax and the profiles file
     deploy     check + autostart + restart + status
-    install    Start the script at Windows logon
+    install    Check, then start the script at Windows logon (warns about IPTVnator and its API)
     uninstall  Remove the autostart
     logs       Last log lines (-Lines 50, -Follow)
+    mode       Show the mode, or switch it: mode cursor | mode tvjs (restarts IPTVnator)
 .EXAMPLE
     .\g20s.ps1 status
 .EXAMPLE
     .\g20s.ps1 logs -Lines 100 -Follow
 .EXAMPLE
     .\g20s.ps1 deploy -NoAutostart
+.EXAMPLE
+    .\g20s.ps1 mode tvjs
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('status', 'start', 'stop', 'restart', 'suspend', 'resume', 'check', 'deploy', 'install', 'uninstall', 'logs', 'help')]
+    [ValidateSet('status', 'start', 'stop', 'restart', 'suspend', 'resume', 'check', 'deploy', 'install', 'uninstall', 'logs', 'mode', 'help')]
     [string]$Command = 'help',
+    [Parameter(Position = 1)]
+    [ValidateSet('cursor', 'tvjs')]
+    [string]$Mode,
     [int]$Lines = 30,
     [switch]$Follow,
     [switch]$NoAutostart
@@ -38,6 +44,10 @@ $ProfilePath = Join-Path $PSScriptRoot 'input-profiles.json'
 $CheckPath = Join-Path $PSScriptRoot 'lib\check_profiles.ahk'
 $LogPath = Join-Path $PSScriptRoot 'g20s_script.log'
 $ShortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'iptvnator-g20s.lnk'
+$LauncherPath = Join-Path $PSScriptRoot 'tvjs\launcher.mjs'
+$TvLogPath = Join-Path $PSScriptRoot 'g20s_tvjs.log'
+$AppPath = Join-Path $env:LOCALAPPDATA 'Programs\iptvnator\IPTVnator.exe'
+$TvJsVersion = '0.25.0'
 
 Add-Type -Namespace G20S -Name Win32 -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -64,6 +74,49 @@ function Get-AutoHotkeyPath {
 function Test-Elevated {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Called before anything is stopped, so a refusal leaves the running script alone
+function Assert-NotElevated {
+    if (Test-Elevated) {
+        throw "This terminal is elevated: Windows would block keys sent to IPTVnator. Run again from a normal terminal."
+    }
+}
+
+function Test-IPTVnatorInstalled {
+    if (Get-Process IPTVnator -ErrorAction SilentlyContinue) { return $true }
+    $keys = @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    [bool](Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'IPTVnator*' })
+}
+
+# Url is the script's API_BASE; StatusCode is empty when nothing answers
+function Get-RemoteApiStatus {
+    $match = Select-String -Path $ScriptPath -Pattern 'API_BASE\s*:=\s*"([^"]+)"' | Select-Object -First 1
+    $api = $match.Matches[0].Groups[1].Value
+    $code = $null
+    try { $code = (Invoke-WebRequest -Uri "$api/status" -UseBasicParsing -TimeoutSec 2).StatusCode }
+    catch { }
+    [pscustomobject]@{ Url = $api; StatusCode = $code }
+}
+
+# Warnings only: the autostart is still useful if IPTVnator is set up later
+function Show-IPTVnatorWarnings {
+    if (-not (Test-IPTVnatorInstalled)) {
+        Write-Warning "IPTVnator was not found. Install it, or ignore this if you use a portable copy."
+        return
+    }
+    $api = Get-RemoteApiStatus
+    if ($api.StatusCode) { return }
+    if (Get-Process IPTVnator -ErrorAction SilentlyContinue) {
+        Write-Warning "Remote API unreachable ($($api.Url)). In IPTVnator: Settings > Remote control > on."
+    }
+    else {
+        Write-Warning "IPTVnator is closed: its remote API was not tested. Open it, then run: .\g20s.ps1 status"
+    }
 }
 
 # Instances of this script only: other AutoHotkey scripts are left alone
@@ -133,16 +186,91 @@ function Stop-G20S {
     }
 }
 
-function Start-G20S {
+# 'tvjs' or 'cursor', from the command line of a running script
+function Get-ScriptMode($Process) {
+    if ($Process.CommandLine -match [regex]::Escape($ScriptName) + '"?\s+"?tvjs') { return 'tvjs' }
+    return 'cursor'
+}
+
+function Get-CurrentMode {
+    $process = @(Get-G20SProcess) | Select-Object -First 1
+    if ($process) { return Get-ScriptMode $process }
+    return 'cursor'
+}
+
+# The Node process that started IPTVnator with tv.js
+function Get-TvLauncher {
+    @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($LauncherPath) })
+}
+
+function Close-IPTVnator {
+    Get-Process IPTVnator -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 |
+        ForEach-Object { [void]$_.CloseMainWindow() }
+    for ($i = 0; $i -lt 30 -and (Get-Process IPTVnator -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+    if (Get-Process IPTVnator -ErrorAction SilentlyContinue) {
+        throw "IPTVnator did not close. Close it yourself, then run the command again."
+    }
+}
+
+function Enable-TvMode {
+    if (Get-TvLauncher) {
+        if ((Get-CurrentMode) -ne 'tvjs') { Stop-G20S; Start-G20S 'tvjs' }
+        Write-Host "Already in tv.js mode."
+        return
+    }
+    $node = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $node) { throw "Node.js not found. Install it: winget install OpenJS.NodeJS.LTS" }
+    if (-not (Test-Path $AppPath)) { throw "IPTVnator not found: $AppPath" }
+    $version = (Get-Item $AppPath).VersionInfo.ProductVersion
+    if ($version -notlike "$TvJsVersion*") { Write-Warning "IPTVnator $version but tv.js $TvJsVersion, they may not match." }
+
+    Write-Host "Restarting IPTVnator with tv.js..."
+    Close-IPTVnator
+    $before = 0
+    if (Test-Path $TvLogPath) { $before = @(Get-Content $TvLogPath -Encoding UTF8).Count }
+    Start-Process -FilePath $node.Source -WindowStyle Hidden -WorkingDirectory $PSScriptRoot `
+        -ArgumentList "`"$LauncherPath`" `"$(Get-AutoHotkeyPath)`" `"$ScriptPath`""
+    for ($i = 0; $i -lt 120; $i++) {
+        Start-Sleep -Milliseconds 500
+        if (-not (Test-Path $TvLogPath)) { continue }
+        $new = @(Get-Content $TvLogPath -Encoding UTF8 | Select-Object -Skip $before)
+        if ($new -match 'ERROR') { throw "tv.js mode failed, back to cursor mode: $(@($new -match 'ERROR')[0])" }
+        if ($new -match 'ready:' -and (Get-CurrentMode) -eq 'tvjs') {
+            Write-Host "tv.js mode active. Closing IPTVnator returns to cursor mode." -ForegroundColor Green
+            return
+        }
+    }
+    throw "tv.js mode did not start. See $TvLogPath"
+}
+
+function Enable-CursorMode {
+    $launcher = Get-TvLauncher
+    if ($launcher) {
+        Write-Host "Restarting IPTVnator without tv.js..."
+        Close-IPTVnator
+        foreach ($process in $launcher) {
+            Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
+            Stop-Process -Id $process.ProcessId -Force -Confirm:$false -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Seconds 1
+    }
+    Stop-G20S
+    Start-G20S 'cursor'
+    if ($launcher) { Start-Process -FilePath $AppPath }
+    Write-Host "Cursor mode active." -ForegroundColor Green
+}
+
+function Start-G20S([string]$ScriptMode = 'cursor') {
     if (Get-G20SProcess) {
         Write-Host "The script is already running. Use restart to relaunch it."
         return
     }
-    if (Test-Elevated) {
-        throw "This terminal is elevated: Windows would block keys sent to IPTVnator. Run again from a normal terminal."
-    }
+    Assert-NotElevated
     $before = (Get-LogLines).Count
-    Start-Process -FilePath (Get-AutoHotkeyPath) -ArgumentList "`"$ScriptPath`"" -WorkingDirectory $PSScriptRoot
+    $arguments = "`"$ScriptPath`""
+    if ($ScriptMode -eq 'tvjs') { $arguments += ' tvjs' }
+    Start-Process -FilePath (Get-AutoHotkeyPath) -ArgumentList $arguments -WorkingDirectory $PSScriptRoot
     for ($i = 0; $i -lt 20; $i++) {
         Start-Sleep -Milliseconds 250
         $new = @(Get-LogLines | Select-Object -Skip $before)
@@ -197,6 +325,14 @@ function Show-Status {
         Write-Warning "An AutoHotkey running as administrator was also found."
     }
 
+    $current = Get-CurrentMode
+    $launcher = [bool](Get-TvLauncher)
+    if ($current -eq 'tvjs' -or $launcher) { Write-Host "Mode        : tvjs (tv.js loaded: $(if ($launcher) { 'yes' } else { 'no' }))" }
+    else { Write-Host "Mode        : cursor" }
+    if ($processes -and ($current -eq 'tvjs') -ne $launcher) {
+        Write-Warning "The script and IPTVnator are not in the same mode. Run: .\g20s.ps1 mode cursor"
+    }
+
     $log = Get-LogLines
     $start = @($log -match '=== Script started') | Select-Object -Last 1
     $profiles = @($log -match 'Profiles:|PROFILE ERROR') | Select-Object -Last 1
@@ -209,39 +345,54 @@ function Show-Status {
     if (Get-Process IPTVnator -ErrorAction SilentlyContinue) { Write-Host "IPTVnator   : open" }
     else { Write-Host "IPTVnator   : closed" }
 
-    $match = Select-String -Path $ScriptPath -Pattern 'API_BASE\s*:=\s*"([^"]+)"' | Select-Object -First 1
-    $api = $match.Matches[0].Groups[1].Value
-    try {
-        $response = Invoke-WebRequest -Uri "$api/status" -UseBasicParsing -TimeoutSec 2
-        Write-Host "Remote API  : answering (HTTP $($response.StatusCode))"
-    }
-    catch {
-        Write-Host "Remote API  : unreachable ($api)" -ForegroundColor Yellow
-    }
+    $api = Get-RemoteApiStatus
+    if ($api.StatusCode) { Write-Host "Remote API  : answering (HTTP $($api.StatusCode))" }
+    else { Write-Host "Remote API  : unreachable ($($api.Url))" -ForegroundColor Yellow }
 }
 
 try {
     switch ($Command) {
         'status' { Show-Status }
-        'start' { if (Invoke-Check) { Start-G20S } else { exit 1 } }
+        'start' {
+            if (-not (Invoke-Check)) { exit 1 }
+            if (Get-TvLauncher) { Start-G20S 'tvjs' } else { Start-G20S }
+        }
         'stop' { Stop-G20S }
         'restart' {
+            Assert-NotElevated
             if (-not (Invoke-Check)) { exit 1 }
+            $current = Get-CurrentMode
             Stop-G20S
-            Start-G20S
+            Start-G20S $current
         }
         'suspend' { Set-Suspension 1 }
         'resume' { Set-Suspension 2 }
         'check' { if (-not (Invoke-Check)) { exit 1 } }
         'deploy' {
+            Assert-NotElevated
             if (-not (Invoke-Check)) { exit 1 }
             if (-not $NoAutostart) { Install-Autostart }
+            $current = Get-CurrentMode
             Stop-G20S
-            Start-G20S
+            Start-G20S $current
             Show-Status
         }
-        'install' { Install-Autostart }
+        'install' {
+            if (-not (Invoke-Check)) { exit 1 }
+            Install-Autostart
+            Show-IPTVnatorWarnings
+        }
         'uninstall' { Uninstall-Autostart }
+        'mode' {
+            if (-not $Mode) {
+                Write-Host "Mode: $(if (Get-TvLauncher) { 'tvjs' } else { Get-CurrentMode })"
+            }
+            else {
+                Assert-NotElevated
+                if (-not (Invoke-Check)) { exit 1 }
+                if ($Mode -eq 'tvjs') { Enable-TvMode } else { Enable-CursorMode }
+            }
+        }
         'logs' {
             if (-not (Test-Path $LogPath)) { Write-Host "No log yet." }
             else { Get-Content $LogPath -Encoding UTF8 -Tail $Lines -Wait:$Follow }

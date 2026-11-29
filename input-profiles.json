@@ -3,7 +3,19 @@
   "activeProfiles": ["g20s", "keyboard"],
   "timings": {
     "holdMs": 450,
-    "doublePressMs": 350
+    "doublePressMs": 350,
+    "homeDoubleMs": 500
+  },
+  "channelNumberOffset": -1,
+  "resumeLastChannel": true,
+  "seekSeconds": 60,
+  "arrowSeek": {
+    "seconds": [10, 60, 600],
+    "multiPressMs": 400
+  },
+  "zap": {
+    "settleMs": 600,
+    "minGapMs": 2000
   },
   "profiles": {
     "g20s": {
@@ -17,10 +29,13 @@
       "toggleFullscreen": ["double:Enter", "ContextMenu"],
       "back": ["BrowserBack"],
       "home": ["BrowserHome"],
-      "channelNext": ["PageUp", "MediaTrackNext"],
-      "channelPrevious": ["PageDown", "MediaTrackPrevious"],
+      "channelNext": ["PageUp"],
+      "channelPrevious": ["PageDown"],
+      "seekForward": ["MediaTrackNext"],
+      "seekBackward": ["MediaTrackPrevious"],
       "playPause": ["MediaPlayPause"],
-      "channelNumber": ["Digit0-9"]
+      "channelNumber": ["Digit0-9"],
+      "voiceSearch": ["VoiceCommand"]
     },
     "keyboard": {
       "up": ["ArrowUp"],
@@ -33,8 +48,10 @@
       "toggleFullscreen": ["double:Enter", "KeyF", "ContextMenu", "Shift+F10"],
       "back": ["Escape", "Alt+ArrowLeft"],
       "home": ["Ctrl+Home"],
-      "channelNext": ["PageUp", "MediaTrackNext"],
-      "channelPrevious": ["PageDown", "MediaTrackPrevious"],
+      "channelNext": ["PageUp"],
+      "channelPrevious": ["PageDown"],
+      "seekForward": ["MediaTrackNext"],
+      "seekBackward": ["MediaTrackPrevious"],
       "playPause": ["Space", "KeyK", "MediaPlayPause"],
       "channelNumber": ["Digit0-9"]
     }

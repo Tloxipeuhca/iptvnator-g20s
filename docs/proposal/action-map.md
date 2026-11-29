@@ -29,8 +29,10 @@ Trigger notation: physical key name (`ArrowUp`, `KeyF`), independent of the keyb
 | `toggleFullscreen` | Enter or leave fullscreen | OK OK; Menu (`AppsKey`) | Enter twice; F; Menu key; Shift+F10 |
 | `back` | Go up one level; on the picture: go to the list | Back (`Browser_Back`) | Esc, Alt+← |
 | `home` | Go to the icon menu | Home (`Browser_Home`) | Ctrl+Home |
-| `channelNext` | Zap | CH+ (`PgUp`), ⏭ (`Media_Next`) | Page Up, media key |
-| `channelPrevious` | Zap | CH− (`PgDn`), ⏮ (`Media_Prev`) | Page Down, media key |
+| `channelNext` | Zap | CH+ (`PgUp`) | Page Up |
+| `channelPrevious` | Zap | CH− (`PgDn`) | Page Down |
+| `seekForward` | During playback, live included: jump forward, 60 s by default (D12) | ⏭ (`Media_Next`) | Media key |
+| `seekBackward` | During playback, live included: jump back, 60 s by default (D12) | ⏮ (`Media_Prev`) | Media key |
 | `playPause` | Play or pause | `Media_Play_Pause` | Space, K, media key |
 | `channelNumber` | Zap to the typed number | Number row | 0-9 |
 
@@ -170,7 +172,7 @@ The "keyboard" keys are those of section 1: arrows, Enter and Esc follow the rem
 | --- | --- | --- |
 | **D1** | From the picture to navigation | Both ways: long press (Ctrl+arrow on a keyboard) **and** Back |
 | **D2** | Direction of CH+ | CH+ = next channel |
-| **D3** | Home button | Icon menu |
+| **D3** | Home button | Icon menu (replaced by D14) |
 | **D4** | Fullscreen | Double OK |
 | **D1 bis** | Inactivity in a list | Nothing automatic: the selection stays until you go back to the picture |
 | **D5** | ◀ ▶ in fullscreen | Unchanged: seek within the video |
@@ -178,6 +180,44 @@ The "keyboard" keys are those of section 1: arrows, Enter and Esc follow the rem
 | **D7** | Repeated Back | Dialog or fullscreen first, then details page → posters → categories → icon menu → picture, in a loop |
 | **D8** | Search and settings | After the first version |
 | **D9** | Key mapping | Separate from behaviours, through editable JSON profiles. In IPTVnator: stored with the existing settings |
+| **D10** | Base for the integration | Reuse `tv.js` and adopt its behaviour; add only what is missing. Where it differs from D1, D4, D6 and D7, `tv.js` wins in the proposal; our choices may be proposed later as settings. Our script keeps its current behaviour |
+
+With D10, the "Target" column in section 3 applies to the proposal only where `tv.js` does not already define the behaviour. Known differences on the picture: a single OK toggles fullscreen, Menu opens the options, and Up/Down leave the picture.
+
+| **D11** | No side effects on desktop | The remote mode must not change anything for mouse and keyboard users. It is opt-in, and TV-only behaviour stays off on desktop |
+
+| **D12** | ⏭ / ⏮ | Jump forward / back in the video, live streams included. The duration is a setting, 60 s by default. They no longer zap. In our script since 2026-11-29, as repeated 5-second steps (`seekSeconds` in `input-profiles.json`) |
+| **D13** | Menu button | Fullscreen, also with `tv.js` (exception to D10) |
+
+### Home and arrows on the picture
+
+- **D14**, Home: one press goes from a list to the picture, or from the picture back to the list, on the item that was selected. Two quick presses (0.5 s) go to the icon menu, on the current section.
+- **D15**, ◀ / ▶ on the picture or in fullscreen: one press 10 s, two quick presses 60 s, three 10 min, all configurable. The jump starts once the presses are counted (0.4 s). Replaces D5.
+- On the picture, ▲ ▼ change the volume and Back returns to the list.
+- **D16**, OK on the picture or in fullscreen: twice toggles fullscreen; once keeps the application's own behaviour. Replaces the single OK of D10.
+- **D17**: after leaving fullscreen, the selection returns to the list item left last.
+
+### Seeking with embedded MPV (0.25.0, tried on 2026-11-29)
+
+- Tried by sending twelve 5-second arrow presses per media key, without `tv.js`. The user confirms that jumping forward and back works on the streams that allow it.
+- Measured jumps back: about 60 s for one press, 120 s for two. One earlier press moved only a few seconds; the cause was not identified.
+- Only the ±10 s buttons are disabled for live streams; the seek command itself has no live restriction.
+- Expected limits, not measured: MPV moves only within what it has buffered, and cannot go past the live edge. The "embedded MPV extra options" setting may enlarge the back buffer.
+- A native implementation can send one seek of the configured duration: the player's seek function accepts any number of seconds.
+
+### Side effects of `tv.js` 0.25.0 on the desktop app
+
+| Effect | Impact on desktop | Evidence | Needed |
+| --- | --- | --- | --- |
+| Hides the pointer (`cursor: none` on every element) | The mouse seems dead | Seen in the trial; removing the rule restored it | Off on desktop |
+| Hides scrollbars | Cannot drag them with the mouse | Code | Off on desktop |
+| Takes over all arrow keys, except on `<video>` | With embedded MPV, arrows would no longer seek or change the volume | Code, to be confirmed | Leave arrows to the player in fullscreen |
+| Reduces some animations | Cosmetic | Code | Off on desktop |
+| Adds the `tv-shell` class: poster grids render only the visible rows | To be tested with mouse scrolling | Code (`grid-window.ts`) | Decide |
+| Wraps network requests, clipboard and history | Meant for Android features; copy errors are silenced | Code | Off on desktop |
+| Text fields reached with the arrows stay read-only until OK | Changes typing after arrow navigation | Code | To be tested |
+
+So `tv.js` cannot be used completely unchanged on desktop: it needs a desktop switch.
 
 ## 5. Still to be checked
 

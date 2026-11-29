@@ -2,5 +2,8 @@
 *.log
 g20s_log.txt
 
+# Downloaded tv.js
+tvjs/cache/
+
 # Backups
 *.bak
