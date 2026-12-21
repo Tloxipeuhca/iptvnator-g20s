@@ -106,6 +106,7 @@ Desktop adaptations: the mouse pointer and scrollbars stay visible, network requ
 - [Configuration & other screens](docs/configuration.md) — positions, timings, resolution and DPI handling
 - [Troubleshooting](docs/troubleshooting.md) — common problems, logs and the diagnostic tool
 - [Remote-control build on another PC](docs/remote-build-install.md) — install the IPTVnator build with couch mode, no script needed
+- [How IPTVnator validates a pull request](docs/upstream-pr-validation.md) — the upstream checks, ratchets and reviewers, and how to run them locally
 
 ## Files
 
