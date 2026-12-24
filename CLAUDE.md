@@ -49,6 +49,7 @@ Findings from reading IPTVnator's source (Nx monorepo, Angular 22, Electron 43, 
 | `input-profiles.json` | Keys and gestures → commands, one profile per device. Keys change here, not in the script |
 | `lib/input_profiles.ahk`, `lib/json.ahk` | Profile loader (accepted key names in `INPUT_KEYS`) and minimal JSON reader |
 | `docs/proposal/action-map.md` | Working draft: agreed behaviour per column, basis of the future upstream proposal |
+| `tv-power/` | Standalone folder for the TV PC (couch-mode build, no IPTVnator script): remote button → sleep / screen off / lock / shutdown. Own `install.ps1`, own copy of `json.ahk`, keys in `tv_power.json`. Not managed by `g20s.ps1` |
 | `g20s_diagnostic.ahk` | Logs every key received + active window to `g20s_log.txt` — use it to map a new remote |
 | `docs/*.md` | English user docs: navigation, how it works, configuration, troubleshooting |
 | `g20s_script.log` | Runtime log (git-ignored): startup line with resolution/scaling, API calls, navigation keys, detected section/page with pixel colours |

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "holdMs": 1500,
+  "confirmSeconds": 3,
+  "actions": {
+    "sleep": ["hold:AppsKey"],
+    "screenOff": [],
+    "lock": [],
+    "shutdown": [],
+    "restart": []
+  }
+}
