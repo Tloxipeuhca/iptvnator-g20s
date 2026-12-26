@@ -15,7 +15,7 @@ IPTVnator (Angular + Electron, IPTV player) is built for mouse and keyboard. Out
 | Step | What | Status |
 | --- | --- | --- |
 | **1. Quick workaround** | One AutoHotkey v2 script that adds the missing navigation from outside the app | **Done, in daily use** (this repo) |
-| 2. Native solution | Contribute keyboard / remote navigation to IPTVnator itself | Proposed upstream, awaiting review ([PR #2375](https://github.com/4gray/iptvnator/pull/2375), see `docs/proposal/pull-request.md`) |
+| 2. Native solution | Contribute keyboard / remote navigation to IPTVnator itself | **Merged upstream** on 2026-12-25 by the maintainer ([PR #2375](https://github.com/4gray/iptvnator/pull/2375), channel keys split out as [#2635](https://github.com/4gray/iptvnator/pull/2635)); in a release of IPTVnator once it ships. See `docs/proposal/pull-request.md` and `docs/upstream-pr-validation.md` |
 
 ### Step 1 — the workaround (this repository)
 
@@ -31,7 +31,13 @@ IPTVnator (Angular + Electron, IPTV player) is built for mouse and keyboard. Out
 
 The voice button sends HID consumer usage `0x00CF` (no virtual key; read by `lib/remote_hid.ahk` through Raw Input; no remote microphone appears in Windows). What the remote sends (verified with the diagnostic tool): CH+/CH- = `PgUp`/`PgDn`, ⏭/⏮ = `Media_Next`/`Media_Prev`, Home = `Browser_Home`, Back = `Browser_Back`, Menu = `AppsKey`, OK = `Enter`, arrows = arrow keys, digits = number row.
 
-### Step 2 — native solution (future)
+### Step 2 — native solution (merged upstream)
+
+**Outcome:** the "couch mode" (*Settings → General*, off by default) is in IPTVnator `master`: arrow/OK/Back/Home navigation over the existing UI through the TV shell's `tv.js` (loaded with `data-layout="desktop"`), channel digits, Home area loop, last-channel resume (Xtream only), long OK fullscreen, voice button and a Windows-only Home reservation (`koffi`, MIT, loaded only while the mode runs). PageUp/PageDown channel switching for Xtream and Stalker (#1678) landed first as #2635. Before merging, the maintainer pushed three commits to the PR branch: the live tab of Favorites / Recently viewed in `LIVE_VIEW`, the channel offset default changed to **0** (typing 1 tunes the first channel; the workaround script and our local builds used -1), and the initial-bytes baseline. The maintainer asked to report how two things behave on real hardware: the voice button and the past-programmes area with a real catch-up provider (untested).
+
+**What it means here:** the `tvjs` mode of the AutoHotkey workaround and the upstream couch mode do the same job; never run both. A release carrying the couch mode makes the workaround's navigation redundant. Our "telecommande" installers (builds up to 8) are branch builds without the maintainer's three commits.
+
+Original findings from reading IPTVnator's source (Nx monorepo, Angular 22, Electron 43, pnpm), kept as background:
 
 Findings from reading IPTVnator's source (Nx monorepo, Angular 22, Electron 43, pnpm):
 
